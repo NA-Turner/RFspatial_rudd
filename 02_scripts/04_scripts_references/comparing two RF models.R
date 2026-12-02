@@ -1,7 +1,7 @@
 #comparing two random forest models 
 
 ###model 1
-#all predictor varibales included, including correlated ones
+#all predictor variables included, including correlated ones
 
 
 ##model 2:
@@ -10,7 +10,7 @@
 library(mlr)
 
 drop_var <- "depth_m"   # CHANGE to the correlated predictor you removed
-
+pa_data$zone<-as.factor(pa_data$zone)
 # ---- same train/test rows for both models ----
 set.seed(1234)
 train_id <- sample(seq_len(nrow(pa_data)), floor(nrow(pa_data) * 0.7))
@@ -25,6 +25,13 @@ make_task <- function(rows, vars) {
                   coordinates = d[, c("rand_long", "rand_lat")])
 }
 
+pa_data$presence <- factor(pa_data$presence,
+                           levels = c("0", "1"),
+                           labels = c("abs", "pres"))
+
+table(pa_data$presence, useNA = "ifany")   # should show abs and pres, no NA
+
+base_task <- make_task(train_id, full_vars)
 test_id <- setdiff(seq_len(nrow(pa_data)), train_id)
 
 # ---- same spatial folds for both models ----

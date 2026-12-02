@@ -696,7 +696,6 @@ df_filtered |>
 
 
 
-
 ###########figures/tables
 # Dates removed, including any date that had absences but no presence rows at all
 removed_dates <- setdiff(unique(pa_data$date), keep_dates)
@@ -798,5 +797,4 @@ ggplot() +
         panel.grid.minor = element_blank(),
         legend.position = "top")
 ###rudd that are included in this analsis. tag details. 
-
 

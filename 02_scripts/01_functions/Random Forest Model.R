@@ -18,6 +18,7 @@ library(spdep)
 library(gstat)
 library(purrr)
 library(readxl)
+library(patchwork)
 
 #hamilton harbour polgyon file
 shorelinemap <- read_sf("01_data/04_shapefiles/HH_Poly_Mar2025/HH_WaterLinesToPoly_21Mar2025.shp")
@@ -116,7 +117,7 @@ set.seed(1234)
 tune_HH <- tuneParams(learner = lrn.Bin, task = task.train,
                        resampling = perf_level, par.set = ps,
                        control = ctrl, measures = mlr::auc)
-
+#keep mtry at 1
 ##############################
 ##
 ##
@@ -563,123 +564,86 @@ xlabs <- c(fetch = "Fetch", zone = "Zone", depth_m = "Depth (m)",
            shoreline_distance_m = "Distance to shoreline (m)"
            , SAV = "SAV %")
 
-# bin the predictor (continuous only) and average yhat per bin x season
-make_grid_df <- function(df, v, n_bins = 15) {
+
+# ---- per-variable settings: edit these ------------------------------------
+# binwidth    : width of each y bin (NULL = 15 equal bins)
+# y_breaks    : axis tick positions (NULL = ggplot default)
+# fill_limits : colour range c(min, max) (NULL = this plot's own range)
+# option      : viridis palette ("viridis","magma","plasma","inferno","cividis","mako","rocket","turbo")
+#to set proper bin widths... bins = range / binwidth
+
+cfg <- list(
+  SAV                  = list(binwidth = 5, y_breaks = NULL, fill_limits = NULL, option = "viridis"),
+  depth_m              = list(binwidth = 2, y_breaks = NULL,           fill_limits = NULL, option = "viridis"),
+  fetch                = list(binwidth = NULL, y_breaks = NULL,          fill_limits = NULL, option = "viridis"),
+  shoreline_distance_m = list(binwidth = 50,  y_breaks = NULL,           fill_limits = NULL, option = "viridis"),
+  zone                 = list(binwidth = NULL, y_breaks = NULL,          fill_limits = NULL, option = "viridis")
+)
+
+# ---- bin + average yhat per bin x season ----------------------------------
+make_grid_df <- function(df, v, binwidth = NULL, n_bins = 15) {
+  df <- data.frame(df)
   df$season <- factor(df$season, levels = season_lv)
 
   if (is.numeric(df[[v]])) {
-    brks <- seq(min(df[[v]]), max(df[[v]]), length.out = n_bins + 1)
-    df$bin <- cut(df[[v]], breaks = brks, include.lowest = TRUE, dig.lab = 4)
+    rng <- range(df[[v]])
+    if (is.null(binwidth)) binwidth <- diff(rng) / n_bins
+    brks <- seq(floor(rng[1] / binwidth) * binwidth,
+                ceiling(rng[2] / binwidth) * binwidth, by = binwidth)
+    idx  <- cut(df[[v]], brks, labels = FALSE, include.lowest = TRUE)
+    df$bin <- (brks[idx] + brks[idx + 1]) / 2          # numeric bin midpoint
   } else {
     df$bin <- if (v == "zone") factor(df[[v]], levels = zone_levels) else factor(df[[v]])
   }
 
-  df %>%
-    data.frame() %>%
-    dplyr::group_by(bin, season) %>%
+  df |>
+    dplyr::group_by(bin, season) |>
     dplyr::summarise(mean = mean(yhat), .groups = "drop")
 }
 
-grid_list <- lapply(names(pdp_list), function(v) make_grid_df(pdp_list[[v]], v))
-names(grid_list) <- names(pdp_list)
+# ---- one plot ---------------------------------------------------------------
+plot_grid <- function(d, v, binwidth = NULL, y_breaks = NULL,
+                      fill_limits = NULL, option = "viridis") {
 
-# common colour scale across panels so they are comparable
-fill_rng <- range(unlist(lapply(grid_list, function(d) range(d$mean))))
+  is_num <- is.numeric(d$bin)
 
+  p <- ggplot(d, aes(x = season, y = bin, fill = mean))
 
-#need to fix the y axis for all plots, clean up
-plot_grid <- function(d, v) {
-  ggplot(d, aes(x = season, y = bin, fill = mean)) +
-    geom_tile(width = 1, height = 0.9) +
-    scale_fill_viridis_c() +
-    labs(x = "Season", y = xlabs[[v]],
-         fill = bquote("Mean marginal effect" ~ (hat(y)))) +
-    theme_classic() +
-    theme(axis.text.y  = element_text(colour = "black", size = 11),
-          axis.text.x  = element_text(angle = 35, hjust = 1, colour = "black", size = 12),
+  if (is_num) {
+    p <- p + geom_raster() +                                    # continuous: no gaps
+      scale_y_continuous(breaks = y_breaks %||% waiver(),
+                         expand = expansion(mult = 0.02))
+  } else {
+    p <- p + geom_tile(width = 1, height = 1)                   # categorical: full-height rows
+  }
+
+  p +
+    scale_fill_viridis_c(limits = fill_limits, option = option, na.value = "grey90") +
+    labs(x = "Season", y = xlabs[[v]], fill = bquote(hat(y))) +
+    theme_bw() +
+    theme(axis.text.y  = element_text(colour = "black", size = 14),
+          axis.text.x  = element_text(colour = "black", size = 14),
           axis.title   = element_text(size = 14),
           legend.text  = element_text(size = 12),
-          legend.title = element_text(size = 12))
+          legend.title = element_text(size = 14))
 }
 
-grid_plots <- Map(plot_grid, grid_list, names(grid_list))
+# ---- build everything from the config --------------------------------------
+grid_plots <- lapply(names(pdp_list), function(v) {
+  s <- cfg[[v]]
+  d <- make_grid_df(pdp_list[[v]], v, binwidth = s$binwidth)
+  plot_grid(d, v, binwidth = s$binwidth, y_breaks = s$y_breaks,
+            fill_limits = s$fill_limits, option = s$option)
+})
+names(grid_plots) <- names(pdp_list)
 
-wrap_plots(grid_plots, ncol = 2, guides = "collect") &
-  theme(legend.position = "right")
+# individual plots
+grid_plots$SAV
+grid_plots$depth_m
+grid_plots$zone
 
-ggsave("01_outputs/01_figures/twopdp_season_grids.png", width = 11, height = 12, dpi = 300)
-
-#depth and zone
-# 1. Two-way PDP: zone x depth
-pdp_zd <- pdp::partial(results_HH,
-                       pred.var        = c("zone", "depth_m"),
-                       prob            = TRUE,
-                       which.class     = 2,
-                       train           = X_HH_sub,
-                       grid.resolution = 30,
-                       progress        = "none")
-
-pdp_zd$zone <- factor(trimws(as.character(pdp_zd$zone)), levels = zone_levels)
-
-# 2. Bin depth and average yhat within each zone x depth bin
-n_bins <- 8
-brks <- seq(min(pdp_zd$depth_m), max(pdp_zd$depth_m), length.out = n_bins + 1)
-pdp_zd$depth_bin <- cut(pdp_zd$depth_m, breaks = brks, include.lowest = TRUE, dig.lab = 3)
-
-grid_zd <- pdp_zd %>%
-  data.frame() %>%
-  group_by(zone, depth_bin) %>%
-  summarise(mean = mean(yhat), .groups = "drop")
-
-# 3. Plot
-ggplot(grid_zd, aes(zone, depth_bin, fill = mean)) +
-  geom_tile(colour = "white") +
-  scale_fill_gradient(low = "white", high = "steelblue",
-                      name = expression("Marginal effect" ~ (hat(y)))) +
-  labs(x = "Zone", y = "Depth (m)") +
-  theme_bw() +
-  theme(axis.text.x  = element_text(angle = 35, hjust = 1, size = 14),
-        axis.text.y  = element_text(size = 14),
-        axis.title   = element_text(size = 16),
-        legend.text  = element_text(size = 12),
-        legend.title = element_text(size = 14))
-
-#SAV and zone 
-
-pdp_zd <- pdp::partial(results_HH,
-                       pred.var        = c("zone", "SAV"),
-                       prob            = TRUE,
-                       which.class     = 2,
-                       train           = X_HH_sub,
-                       grid.resolution = 30,
-                       progress        = "none")
-
-pdp_zd$zone <- factor(trimws(as.character(pdp_zd$zone)), levels = zone_levels)
-
-# 2. Bin depth and average yhat within each zone x depth bin
-n_bins <- 8
-brks <- seq(min(pdp_zd$SAV), max(pdp_zd$SAV), length.out = n_bins + 1)
-pdp_zd$sav_bin <- cut(pdp_zd$SAV, breaks = brks, include.lowest = TRUE, dig.lab = 3)
-
-grid_zd <- pdp_zd %>%
-  data.frame() %>%
-  group_by(zone, sav_bin) %>%
-  summarise(mean = mean(yhat), .groups = "drop")
-
-# 3. Plot
-ggplot(grid_zd, aes(zone, sav_bin, fill = mean)) +
-  geom_tile(colour = "white") +
-  scale_fill_gradient(low = "white", high = "steelblue",
-                      name = expression("Marginal effect" ~ (hat(y)))) +
-  labs(x = "Zone", y = "SAV (%)") +
-  theme_bw() +
-  theme(axis.text.x  = element_text(angle = 35, hjust = 1, size = 14),
-        axis.text.y  = element_text(size = 14),
-        axis.title   = element_text(size = 16),
-        legend.text  = element_text(size = 12),
-        legend.title = element_text(size = 14))
-
-
+# combined (no guides = "collect", since each panel now has its own colour scale)
+patchwork::wrap_plots(grid_plots, ncol = 2)
 
 
 #########################################################
