@@ -10,8 +10,6 @@ rudd_dets_updated<-readRDS("01_data/03_large_files_LFS/02_processed_files/Ruddde
 #make a figure here for number of unique fish detected per day plot for supp
 
 
-
-
 #this is for 4 fish active at one time
 #daily presence= 8000 detections i.e too much for a RFspatial model to handle
 #rudd_dets_updated<- rudd_dets_updated %>% filter(detection_timestamp_EST>"2021-10-24 00:00:00")
