@@ -6,8 +6,7 @@
 library(pacman)
 library(openair)
 library(plyr)
-library(lubridate)
-library(tidyr)
+source("02_scripts/script00-01_load_packages.R")
 
 #need to get a fetch calcualtion only based on thermal season
 #need to get a SAV map based on fetch, depth, secchi for growing sesaon only. 
@@ -15,7 +14,6 @@ library(tidyr)
 #alternatively just set the growing season seperate from non growing season ?
 
 
-library(purrr)
 #base_dir <- "01_data/01_raw_files/monthly wind data 2024" #point to the folder all your csv files are located in 
 
 #files <- list.files(
@@ -91,7 +89,6 @@ b.2$total.rec<-sum(b.2$freqs)
 #calculate the proportion of time the wind blew from each direction bin 
 b.2$prop.time<-b.2$freqs/b.2$total.rec
 
-library(dplyr)
 
 d <- wind_data_isocline |>
   dplyr::filter(!is.na(wd), !is.na(ws), ws > 0) |>             # drop calms

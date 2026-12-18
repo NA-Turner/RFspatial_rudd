@@ -50,7 +50,34 @@ git lfs install
 **For detailed installation and troubleshooting**, see:
 [`04_notes/git_lfs_setup.md`](04_notes/git_lfs_setup.md)
 
-### 3. Start Working
+### 3. Restore the Project Package Library (renv)
+
+This project uses [renv](https://rstudio.github.io/renv/) to pin package
+versions in `renv.lock`. Open the project in Positron (or double-click
+`RFspatial_rudd.Rproj`) so `.Rprofile` activates renv automatically, then:
+
+``` r
+# Install renv if it is not already installed
+install.packages("renv")
+
+# Install the exact package versions recorded in renv.lock
+renv::restore()
+```
+
+Only run `renv::restore()` once per machine, or after pulling changes
+that update `renv.lock`.
+
+**Adding or updating packages**
+
+``` r
+install.packages("pkg")   # install into the project library
+renv::snapshot()          # record the change in renv.lock
+```
+
+Commit `renv.lock`, `.Rprofile`, and `renv/activate.R` to git. The
+`renv/library/` folder is ignored by `renv/.gitignore`.
+
+### 4. Start Working
 
 -   Add data files to `01_data/` (large files go in
     `01_large_files/`)

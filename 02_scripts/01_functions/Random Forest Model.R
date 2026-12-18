@@ -1,24 +1,25 @@
 
-#griffin et al. RSF resource random forest walk through 
-
-library(here)
+#################
+### Random forest model code
+###Assessment of Rudd habitat space use across Hamilton Harbour
+#####################
 library(terra)
 library(tidyr)
 library(dplyr)
 library(ggplot2)
 library(raster)
-library(tmap)
 library(mlr)
 library(ranger)
 library(iml)
 library(pdp)
 library(sf)
-library(IMP)
 library(spdep)
 library(gstat)
 library(purrr)
 library(readxl)
 library(patchwork)
+library(pkgload)
+
 
 #hamilton harbour polgyon file
 shorelinemap <- read_sf("01_data/04_shapefiles/HH_Poly_Mar2025/HH_WaterLinesToPoly_21Mar2025.shp")
@@ -103,6 +104,33 @@ perf_level <- makeResampleDesc("SpCV", iters = 5)
 #tries 50 random coos of 3 hyperparameters
 ctrl <- makeTuneControlRandom(maxit = 50L)
 
+# ######
+# library(blockCV)
+
+# pts_sf <- st_as_sf(cbind(pa_data.train, coords.train),
+#                    coords = c("rand_long", "rand_lat"), crs = 4326) |>
+#   st_transform(32617)
+
+# ac <- cv_spatial_autocor(x = pts_sf, column = "presence")
+# ac$range      # suggested block size, metres
+
+# sizes <- c(500, 700, 1000, 1500, 2000)
+
+# res <- lapply(sizes, function(s) {
+#   sb <- cv_spatial(x = pts_sf, column = "presence", size = s, k = 5,
+#                    selection = "random", iteration = 50, progress = FALSE)
+#   task <- makeClassifTask(data = pa_data.train, target = "presence",
+#                           positive = "pres",
+#                           blocking = factor(sb$folds_ids))
+#   rdesc <- makeResampleDesc("CV", iters = 5, blocking.cv = TRUE)
+#   set.seed(1234)
+#   r <- resample(lrn_rf.Bin, task, rdesc, measures = mlr::auc, show.info = FALSE)
+#   data.frame(size_m = s, auc = r$aggr, min_fold = min(table(sb$folds_ids)))
+# })
+# do.call(rbind, res)
+
+
+
 #mtry = how many predictors each split considers
 # sample.fraction = fraction of the data each tree sees
 # min.node.size = min size of terminal node 
@@ -117,12 +145,12 @@ set.seed(1234)
 tune_HH <- tuneParams(learner = lrn.Bin, task = task.train,
                        resampling = perf_level, par.set = ps,
                        control = ctrl, measures = mlr::auc)
-#keep mtry at 1
+
 ##############################
 ##
 ##
 ##finding a sufficient number of trees for model
-best <- tune_HH$x   # mtry, sample.fraction, min.node.size
+best <- tune_HH$x  
 tree_grid <- c(100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000)
 
 oob_curve <- lapply(tree_grid, function(nt) {
@@ -168,6 +196,52 @@ results_HH <- mlr::getLearnerModel(model_rf.Bin_HH)
 set.seed(1234)
 pred_HH <- predict(model_rf.Bin_HH, task = task.test)
 (performance_HH <- calculateROCMeasures(pred_HH))
+
+##changed model testing
+
+set.seed(1234)
+sb <- cv_spatial(x = pts_sf, column = "presence", size = 1000, k = 5,
+                 selection = "random", iteration = 50, progress = FALSE)
+
+task.blk <- makeClassifTask(data = pa_data.train, target = "presence",
+                            positive = "pres",
+                            blocking = factor(sb$folds_ids))
+rdesc.blk <- makeResampleDesc("CV", iters = 5, blocking.cv = TRUE)
+
+set.seed(1234)
+tune_blk <- tuneParams(learner = lrn.Bin, task = task.blk,
+                       resampling = rdesc.blk, par.set = ps,
+                       control = ctrl, measures = mlr::auc)
+tune_blk
+tune_blk$x
+best <- tune_blk$x   # mtry, sample.fraction, min.node.size
+tree_grid <- c(100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000)
+
+oob_curve <- lapply(tree_grid, function(nt) {
+  # repeat a few seeds to see run-to-run noise
+  sapply(1:5, function(s) {
+    set.seed(s)
+    rf <- ranger(presence ~ ., data = pa_data.train,
+                 num.trees       = nt,
+                 mtry            = best$mtry,
+                 sample.fraction = best$sample.fraction,
+                 min.node.size   = best$min.node.size,
+                 probability     = TRUE)
+    rf$prediction.error   # OOB Brier score for probability forests
+  })
+})
+
+oob_df <- data.frame(
+  num.trees = rep(tree_grid, each = 5),
+  brier     = unlist(oob_curve)
+)
+
+
+ggplot(oob_df, aes(num.trees, brier)) +
+  stat_summary(fun = mean, geom = "line") +
+  stat_summary(fun.data = mean_se, geom = "pointrange") +
+  scale_x_log10() +
+  labs(y = "OOB Brier score", x = "Number of trees")
 
 #####################################
 ##checking model fit and for spatial auto correlation 
@@ -254,53 +328,55 @@ ggplot(roc_df, aes(x = fpr, y = tpr)) +
   theme(axis.text  = element_text(size = 14),
         axis.title = element_text(size = 16))
 
+
+
 #####################################################################
 #this code creates a plot of the predictors and summarises on a scale of 1 to 0
 ##different way to plot predictors importance
-# X_HH <- pa_data.train[which(names(pa_data.train) != "presence")]
+X_HH <- pa_data.train[which(names(pa_data.train) != "presence")]
 
- #predictor_HH <- Predictor$new(model_rf.Bin_HH, data = X_HH, y = pa_data.train$presence)
-# imp_HH <- FeatureImp$new(predictor_HH, loss = "ce")
+ predictor_HH <- Predictor$new(model_rf.Bin_HH, data = X_HH, y = pa_data.train$presence)
+imp_HH <- FeatureImp$new(predictor_HH, loss = "ce", compare = "difference")
 
-# imp_df_HH <- imp_HH$results
+imp_df_HH <- imp_HH$results
 
-# # swap in your real predictor names — edit these labels to match what you kept in pa_data
-# imp_df_HH$feature_label <- ifelse(imp_df_HH$feature == "depth_m", "Depth (m)",
-#                             ifelse(imp_df_HH$feature == "SAV", "SAV",
-#                             ifelse(imp_df_HH$feature == "season", "Season",
-#                             ifelse(imp_df_HH$feature == "thermal", "Thermal period",
-#                             ifelse(imp_df_HH$feature == "dist_to_shoreline_m", "Distance to shoreline",
-#                             ifelse(imp_df_HH$feature == "fetch", "Fetch",
-#                             ifelse(imp_df_HH$feature == "zone", "Zone",
-#                                    imp_df_HH$feature)))))))
+# swap in your real predictor names — edit these labels to match what you kept in pa_data
+imp_df_HH$feature_label <- ifelse(imp_df_HH$feature == "depth_m", "Depth (m)",
+                            ifelse(imp_df_HH$feature == "SAV", "SAV",
+                            ifelse(imp_df_HH$feature == "season", "Season",
+                            ifelse(imp_df_HH$feature == "thermal", "Thermal period",
+                            ifelse(imp_df_HH$feature == "dist_to_shoreline_m", "Distance to shoreline",
+                            ifelse(imp_df_HH$feature == "fetch", "Fetch",
+                            ifelse(imp_df_HH$feature == "zone", "Zone",
+                                   imp_df_HH$feature)))))))
 
 
-# ordered <- imp_df_HH %>% arrange(desc(importance)) %>% distinct(feature_label)
-# ordered_fin <- ordered$feature_label
-# imp_df_HH$feature_label <- factor(imp_df_HH$feature_label, levels = rev(ordered_fin))
+ordered <- imp_df_HH %>% arrange(desc(importance)) %>% distinct(feature_label)
+ordered_fin <- ordered$feature_label
+imp_df_HH$feature_label <- factor(imp_df_HH$feature_label, levels = rev(ordered_fin))
 
-# normalize <- function(x) (x - min(x)) / (max(x) - min(x))
-# imp_df_HH$importance_norm <- normalize(imp_df_HH$importance)
+normalize <- function(x) (x - min(x)) / (max(x) - min(x))
+imp_df_HH$importance_norm <- normalize(imp_df_HH$importance)
 
-# ggplot(imp_df_HH, aes(y = feature_label, x = importance_norm, fill = importance_norm)) +
-#   geom_bar(stat = "identity", position = "dodge") +
-#   scale_fill_gradient(low = "darkorchid1", high = "darkorchid4") +
-#   ylab("Feature") + xlab("Importance") + guides(fill = "none") +
-#   theme_bw() +
-#   theme(
-#     axis.text.x  = element_text(size = 14),
-#     axis.text.y  = element_text(size = 14),
-#     axis.title.x = element_text(size = 16),
-#     axis.title.y = element_text(size = 16)
-#   )
+ggplot(imp_df_HH, aes(y = feature_label, x = importance, fill = importance)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_gradient(low = "darkorchid1", high = "darkorchid4") +
+  ylab("Feature") + xlab("Importance") + guides(fill = "none") +
+  theme_bw() +
+  theme(
+    axis.text.x  = element_text(size = 14),
+    axis.text.y  = element_text(size = 14),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  )
 brier_test <- performance(pred_HH, measures = mlr::brier)   # MSE
 rmse_test  <- sqrt(brier_test)                              # RMSE
 c(MSE = unname(brier_test), RMSE = unname(rmse_test))
 
-
 ##############other ways to plot out variable importance
 #MSE and brier score, shows how much the model leans on each predictor variable to assist in accurate predictions 
 #of presence absence data 
+
 
 mse_imp <- function(rf, test, target = "presence", reps = 30, seed = 1234) {
   set.seed(seed)
@@ -330,14 +406,14 @@ sqrt(attr(imp_mse, "baseline_mse"))# baseline RMSE
 
 # Optional nicer labels
 labs_map <- c(zone = "Zone", season = "Season",
-              depth_m = "Depth (m)", fetch = "Fetch", SAV = "SAV %",
+              depth_m = "Depth (m)", fetch = "Fetch (km)", SAV = "SAV (%)",
               shoreline_distance_m = "Distance to shoreline (m)")
 imp_mse$label <- ifelse(imp_mse$feature %in% names(labs_map),
                         labs_map[imp_mse$feature], imp_mse$feature)
 
 predrank<-ggplot(imp_mse, aes(mean_inc, reorder(label, mean_inc))) +
   geom_vline(xintercept = 0, linetype = 2) +
-  geom_col(fill = "purple", colour = "purple4", width = 0.7) +
+  geom_col(fill = "lavenderblush4", width = 0.7) +
   geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0.25) +
   labs(x = "Increase in MSE (Brier score) when predictor is shuffled",
        y = NULL) +
@@ -423,6 +499,8 @@ p_free   <- patchwork::wrap_plots(plots_free,   ncol = 2)
 
 p_shared
 p_free
+
+pdp_list$depth_m
 
 ####H statistic interation step 
 #H statistic measures the top two way interaction strengths
@@ -549,7 +627,7 @@ fig
 
 
 
-#top 3 two-way interaction plots as grids 
+#top 4 two-way interaction plots as grids 
 #could you add season as a colour?
 #grids for depth and zone
 #SAV season allows us to narrow in on smaller bins for SAV
@@ -648,24 +726,13 @@ patchwork::wrap_plots(grid_plots, ncol = 2)
 
 #########################################################
 ##
-## prediction probability mapping from RF modelling
+## prediction probability mapping
 ##
 ###############################################################
 #build the grid dataframe up 
 #50m grid dataframe - see builing PA dataframe code
 #see adding predictors to DF (PA dataframe)
 gridnew<-read_excel("01_data/02_processed_files/grid50m_depthsavfetchzone.xls")
-class(gridnew)      # should be "data.frame"
-names(gridnew)      # shows the column names you have
-head(gridnew)
-
-########
-pred_rf<-predict(model_rf.Bin_HH, task.test, type="response")
-pred_rf <- pred_rf$predictions [, 2]
-
-
-
-###second example pick one to keep delete other 
 
 needed <- results_HH$forest$independent.variable.names   # depth_m, SAV, season, zone, fetch, shoreline_distance_m
 
@@ -722,19 +789,21 @@ terra::writeRaster(r, "HH_suitability_by_season.tif", overwrite = TRUE)
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 #############################################
 
 #rerun the model but set SAV to a value of 0 during the winter season 
-
-
-
-
-
-
-###########
-
-
-
 
 
 
@@ -802,7 +871,23 @@ lrn.Bin <- makeLearner(cl = "classif.ranger", predict.type = "prob", num.trees=1
 #i.e. validation points are geographically separated from training points 
 perf_level <- makeResampleDesc("SpCV", iters = 5)
 
-#tries 50 random coos of 3 hyperparameters
+for (k in c(2, 4, 5, 7)) {
+  rdesc <- makeResampleDesc("SpCV", iters = k)
+
+  # fold sizes and class balance
+  set.seed(1234)
+  ri <- makeResampleInstance(rdesc, task.train)
+  print(sapply(ri$test.inds, function(i)
+    c(n = length(i), pres = sum(pa_data.train$presence[i] == "pres"))))
+
+  # spatial CV AUC with the tuned learner
+  set.seed(1234)
+  r <- resample(lrn_rf.Bin, task.train, rdesc,
+                measures = mlr::auc, show.info = FALSE)
+  cat("k =", k, " AUC =", round(r$aggr, 3), "\n")
+}
+
+#tries 50 random of 3 hyperparameters
 ctrl <- makeTuneControlRandom(maxit = 50L)
 
 #mtry = how many predictors each split considers
@@ -819,6 +904,15 @@ set.seed(1234)
 tune_HH <- tuneParams(learner = lrn.Bin, task = task.train,
                        resampling = perf_level, par.set = ps,
                        control = ctrl, measures = mlr::auc)
+
+op <- as.data.frame(tune_HH$opt.path)
+
+op %>%
+  dplyr::group_by(mtry) %>%
+  dplyr::summarise(n         = dplyr::n(),
+                   best_auc  = max(auc.test.mean),
+                   mean_auc  = mean(auc.test.mean),
+                   .groups = "drop")
 
 ##############################
 ##
@@ -927,98 +1021,11 @@ d <- data.frame(zone = pa_data$zone[as.integer(rownames(pa_data.train))],
                 resid = obs - p_oob)
 aggregate(resid ~ zone, d, function(x) c(mean = mean(x), se = sd(x)/sqrt(length(x))))
 
-#####################################################################
-#this code creates a plot of the predictors and summarises on a scale of 1 to 0
-##different way to plot predictors importance
-# X_HH <- pa_data.train[which(names(pa_data.train) != "presence")]
-
- #predictor_HH <- Predictor$new(model_rf.Bin_HH, data = X_HH, y = pa_data.train$presence)
-# imp_HH <- FeatureImp$new(predictor_HH, loss = "ce")
-
-# imp_df_HH <- imp_HH$results
-
-# # swap in your real predictor names — edit these labels to match what you kept in pa_data
-# imp_df_HH$feature_label <- ifelse(imp_df_HH$feature == "depth_m", "Depth (m)",
-#                             ifelse(imp_df_HH$feature == "SAV", "SAV",
-#                             ifelse(imp_df_HH$feature == "season", "Season",
-#                             ifelse(imp_df_HH$feature == "thermal", "Thermal period",
-#                             ifelse(imp_df_HH$feature == "dist_to_shoreline_m", "Distance to shoreline",
-#                             ifelse(imp_df_HH$feature == "fetch", "Fetch",
-#                             ifelse(imp_df_HH$feature == "zone", "Zone",
-#                                    imp_df_HH$feature)))))))
-
-
-# ordered <- imp_df_HH %>% arrange(desc(importance)) %>% distinct(feature_label)
-# ordered_fin <- ordered$feature_label
-# imp_df_HH$feature_label <- factor(imp_df_HH$feature_label, levels = rev(ordered_fin))
-
-# normalize <- function(x) (x - min(x)) / (max(x) - min(x))
-# imp_df_HH$importance_norm <- normalize(imp_df_HH$importance)
-
-# ggplot(imp_df_HH, aes(y = feature_label, x = importance_norm, fill = importance_norm)) +
-#   geom_bar(stat = "identity", position = "dodge") +
-#   scale_fill_gradient(low = "darkorchid1", high = "darkorchid4") +
-#   ylab("Feature") + xlab("Importance") + guides(fill = "none") +
-#   theme_bw() +
-#   theme(
-#     axis.text.x  = element_text(size = 14),
-#     axis.text.y  = element_text(size = 14),
-#     axis.title.x = element_text(size = 16),
-#     axis.title.y = element_text(size = 16)
-#   )
-
-
-##############other ways to plot out variable importance
-#MSE and brier score, shows how much the model leans on each predictor variable to assist in accurate predictions 
-#of presence absence data 
-mse_imp <- function(rf, test, target = "presence", reps = 30, seed = 1234) {
-  set.seed(seed)
-  obs   <- as.numeric(test[[target]] == "pres")
-  preds <- setdiff(names(test), target)
-
-  mse   <- function(d) mean((obs - predict(rf, data = d)$predictions[, "pres"])^2)
-  base  <- mse(test)                                  # MSE with nothing shuffled
-
-  out <- do.call(rbind, lapply(preds, function(v) {
-    inc <- replicate(reps, {
-      d <- test
-      d[[v]] <- sample(d[[v]])                        # break the predictor-response link
-      mse(d) - base                                   # increase in MSE
-    })
-    data.frame(feature = v, mean_inc = mean(inc),
-               lo = quantile(inc, 0.025), hi = quantile(inc, 0.975),
-               pct_inc = 100 * mean(inc) / base)
-  }))
-  attr(out, "baseline_mse") <- base
-  out
-}
-
-imp_mse <- mse_imp(results_HH, pa_data.test)
-attr(imp_mse, "baseline_mse")      # baseline MSE (Brier) on this data
-sqrt(attr(imp_mse, "baseline_mse"))# baseline RMSE
-
-# Optional nicer labels
-labs_map <- c(zone = "Zone", season = "Season",
-              depth_m = "Depth (m)", fetch = "Fetch", SAV = "SAV %",
-              shoreline_distance_m = "Distance to shoreline (m)")
-imp_mse$label <- ifelse(imp_mse$feature %in% names(labs_map),
-                        labs_map[imp_mse$feature], imp_mse$feature)
-
-predrank<-ggplot(imp_mse, aes(mean_inc, reorder(label, mean_inc))) +
-  geom_vline(xintercept = 0, linetype = 2) +
-  geom_col(fill = "purple", colour = "purple4", width = 0.7) +
-  geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0.25) +
-  labs(x = "Increase in MSE (Brier score) when predictor is shuffled",
-       y = NULL) +
-  theme_bw() +
-  theme(axis.text = element_text(size = 14), axis.title = element_text(size = 16))
-#ggsave("03_outputs/01_figures/pred_rank.png", plot = predrank, width = 11, height = 12, dpi = 300)
-
-
-
-brier_test <- performance(pred_HH, measures = mlr::brier)   # MSE
-rmse_test  <- sqrt(brier_test)                              # RMSE
-c(MSE = unname(brier_test), RMSE = unname(rmse_test))
+# Brier score - measures the mean squared difference between predicted probabilities and observed outcomes
+#reported for binary datasets like PA data here
+#1 − Brier / (p(1 − p)). It's relative to the baseline model, 
+# #so 0 means no better than predicting prevalence and 1 is perfect.
+brier_test <- performance(pred_HH, measures = mlr::brier)   
 
 ##########
 #INDIVIDUAL PDP PLOTS
@@ -1069,6 +1076,7 @@ patchwork::wrap_plots(plots, ncol = 2)
 conflicted::conflict_prefer("map", "purrr")
 conflicted::conflict_prefer("imap", "purrr")
 conflicted::conflict_prefer("set_names", "purrr")
+
 
 
 ####H statistic interation step 
@@ -1374,3 +1382,23 @@ area <- surf %>%
     km2_all        = n_cells_all * cell_km2,        
     .groups = "drop")
 area
+
+
+
+
+
+##########making one large figure for publication 
+
+#variable importance plot
+#1. 
+ggplot(imp_df_HH, aes(y = feature_label, x = importance, fill = importance)) +
+  geom_bar(stat = "identity", position = "dodge") +
+   scale_fill_gradient(low = "goldenrod", high = "goldenrod4") +
+   ylab("Feature") + xlab("Importance") + guides(fill = "none") +
+   theme_bw() +
+   theme(
+     axis.text.x  = element_text(size = 14),
+     axis.text.y  = element_text(size = 14),
+     axis.title.x = element_text(size = 16),
+     axis.title.y = element_text(size = 16)
+   )

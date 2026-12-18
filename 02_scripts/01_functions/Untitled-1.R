@@ -430,6 +430,8 @@ interact_top$results %>% dplyr::arrange(dplyr::desc(.interaction))
 ###interactions 
 #plus a plot
 
+
+
 labs_map <- c(zone = "Zone", season = "Season",
               depth_m = "Depth (m)", fetch = "Fetch", SAV = "SAV %",
               shoreline_distance_m = "Distance to shoreline")

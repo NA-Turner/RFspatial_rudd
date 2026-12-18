@@ -6,13 +6,10 @@
 
 
 
-
 ################
 ##load in R packages
 ##########
-library(terra)
-library(sf)
-library(dplyr)
+source("02_scripts/script00-01_load_packages.R") # Load packages and helper functions first 
 
 ##########
 #hamilton harbour polgyon file
@@ -33,7 +30,8 @@ HH_plot
 ######################
 #larocque et al 2024 paper
 #when missing temperature data used 
-#mean julian day of seasonal deliniation based on some older center station temp data and based on thermcline/isocline also
+#mean julian day of seasonal deliniation based on some older center station 
+# #temp data and based on thermcline/isocline also
 #seasons were listed as follows:
 #spring: April 25 to June 6
 #summer: June 7 to October 3; 
@@ -44,6 +42,8 @@ HH_plot
 #isocline was October 6th 
 #stratified from DOY 160 is around June 9th 
 
+#we did not have water temperature data for the study period
+#so was assigned based on previous sesaonal delinations using temp data and mean julian day 
 ##assign isocline/thermocline to PA dataframe 
 
 pa_data<-readRDS("01_data/02_processed_files/PAdata_randomized.rds")
@@ -442,8 +442,6 @@ ggplot() + HH_plot+
 
 #run a correlation matrix
 
-library(dplyr)
-library(corrplot)
 
 # 1. Select only the numeric explanatory variables (drop the response, IDs, etc.)
 predictors <- pa_data %>%

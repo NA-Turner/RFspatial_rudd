@@ -7,11 +7,7 @@
 #PA balanced filtered Rudd detections dataframe 
 pa_data<-readRDS("01_data/02_processed_files/PA RFspatial Rudd.rds")
 colnames(pa_data)
-library(sf)
-library(dplyr)
-library(ggplot2)
-library(purrr)
-library(tidyr)
+
 
 # ── 1. Pre-compute clipped buffers per unique receiver ────────────────────────
 # ── 1. Load and project shapefile ─────────────────────────────────────────────

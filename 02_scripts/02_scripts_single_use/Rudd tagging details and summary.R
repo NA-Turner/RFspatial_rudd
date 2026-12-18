@@ -1,11 +1,6 @@
 #Rudd tag details
 
-library(ggplot2)
-library(dplyr)
-library(lubridate)
-library(readr)
-library(readxl)
-library(tidyverse)
+source("02_scripts/script00-01_load_packages.R")
 #gathering a table of Rudd tagging details for Rudd used in final analysis 
 #PA_rand_w_depthSAVfetch<-readRDS("01_data/02_processed_files/PArand_complete_final.rds")
 
@@ -13,9 +8,6 @@ library(tidyverse)
 #larger full Rudd dataframe not used in full for the Random Forest model
 # rudd_dets<-readRDS("01_data/03_large_files_LFS/02_processed_files/Rudddets01062026.rds")
 #library(tidyverse)
-library(dplyr)
-library(tidyr)
-library(ggplot2)
 
 
 # 497  498  499  501  502  507  508  509  510  512  514  515  516 1366 1368 1370 1374 1386 1398 9149 9150 9157

@@ -7,18 +7,12 @@
 
 
 
-library(here)
-library(terra)
-library(tidyr)
-library(dplyr)
-library(ggplot2)
+source("02_scripts/script00-01_load_packages.R")
 library(raster)
 library(tmap)
 library(mlr)
-library(ranger)
 library(iml)
 library(pdp)
-library(sf)
 
 #hamilton harbour polgyon file
 shorelinemap <- read_sf("01_data/04_shapefiles/HH_Poly_Mar2025/HH_WaterLinesToPoly_21Mar2025.shp")
@@ -757,7 +751,6 @@ ggplot(top_6_pdp_HH, aes(x = SAV, y = yhat)) +
     axis.title.y = element_text(size = 16)
   )
 
-library(dplyr); library(tidyr); library(ggplot2)
 library(iml); library(pdp); library(purrr); library(patchwork)
 
 # ---- Subsample of the data the model was trained on ----

@@ -1,12 +1,7 @@
 
 #receiver dataframe set up
 #filtering 
-library(dplyr)
-library(tidyr)
-library(readxl)
-library(readr)
-library(sf)
-library(ggplot2)
+source("02_scripts/script00-01_load_packages.R")
 
 #load in the full receiver file
 #when adding in data positron will pick up on file names, just hit tab button and select pathway
