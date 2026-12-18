@@ -53,6 +53,8 @@ PA_rand_w_depthSAVfetch<-readRDS("01_data/02_processed_files/PArand_complete_fin
 # Row ID for indexing
 PA_rand_w_depthSAVfetch$rowID <- seq_len(nrow(PA_rand_w_depthSAVfetch))
 
+unique({PA_rand_w_depthSAVfetch$transmitter_id})
+
 set.seed(1234)
 #check/set predictors as factors
 levels(base::as.factor(PA_rand_w_depthSAVfetch$presence))
